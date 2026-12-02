@@ -2,7 +2,7 @@
   "schema": 1,
   "source": "Claude Code local transcripts",
   "host": "1ea969af",
-  "dataThrough": "2026-11-29",
+  "dataThrough": "2026-12-01",
   "days": [
     {
       "date": "2026-11-27",
@@ -11,6 +11,10 @@
     {
       "date": "2026-11-29",
       "tokens": 1548167
+    },
+    {
+      "date": "2026-12-01",
+      "tokens": 2034130
     }
   ]
 }
