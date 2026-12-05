@@ -77,7 +77,7 @@ The following records describe the former pipeline, not the current schedule or 
 
 # Profile maintenance
 
-The introduction, interests, headings and tool names are real Markdown in `README.md`. The supplied Mackeabit logo, six monochrome tool icons and teal contribution snake are separate images. The logo is `assets/logo.svg`, committed exactly as supplied: a black mark on a white square, so it shows as a white tile on dark themes.
+The introduction, interests, headings and tool names are real Markdown in `README.md`. The supplied Mackeabit logo, six monochrome tool icons and teal contribution snake are separate images. The logo on light themes is `assets/logo.svg`, committed exactly as supplied (a black mark on a white square). Dark themes get `assets/logo-dark.svg`: the same three paths filled white, with the background square removed. If the logo is replaced, remake the dark file the same way so both keep identical paths.
 
 - Edit wording and links directly in `README.md`. The workflow never overwrites this file.
 - Java, Python, Git, Codex, Claude Code and Obsidian each have their own SVG icon and official link. Icon originals and licenses are kept in `assets/icons/` and `licenses/`.

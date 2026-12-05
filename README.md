@@ -1,6 +1,9 @@
 <img src="./assets/accent.svg" width="100%" height="4" alt="" />
 
-<img align="right" src="./assets/logo.svg" width="88" height="88" alt="Mackeabit monogram" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.svg">
+  <img align="right" src="./assets/logo.svg" width="88" height="88" alt="Mackeabit monogram" />
+</picture>
 
 # Mackeabit<br clear="right" />
 
