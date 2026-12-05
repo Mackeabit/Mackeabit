@@ -2,14 +2,17 @@
 
 The README displays a blue activity grid and a lavender snake under **Activity**. The snake is lavender (`#c4b5fd`) in dark mode and deeper violet (`#8b5cf6`) in light mode, with a subtle head glow and a progressively translucent tail. It consumes activity cells and loops. No summary statistics, dates, month names, legend, per-tool colors or extra visible title are drawn into the image. Each cell is the day's actual Codex tokens plus Claude Code tokens from every machine that publishes them.
 
+Two small badges above the grid show each tool's lifetime tokens: `generated/tokens-codex-{dark,light}.svg` and `generated/tokens-claudecode-{dark,light}.svg`. They are rounded pills in each tool's brand color (Codex gradient `#B1A7FF → #7A9DFF → #3941FF` from `@lobehub/icons-static-svg@1.101.0` `codex-color.svg`; Claude Code `#D97757` from simple-icons), with the glyph taken from `assets/tools/*.svg` and the number in the normal text color so it reads on both themes. They are static (no animation, no scripts) and are the only place totals are drawn; the snake image itself stays free of text.
+
 ## Current pipeline (2026-12-06)
 
 1. A private always-on host runs `scripts/codex_activity.py --publish` at 00:37 UTC (09:37 Asia/Seoul), using its existing Codex login and GitHub connector. It publishes only `generated/codex-activity.json`; it cannot overwrite the animated SVGs.
 2. One always-on hub runs `scripts/claude_hub.py --run` every few hours. It collects Claude Code usage from every machine (servers are pulled over SSH, desktops and laptops push), counts each response once in a private ledger and publishes `generated/claude-activity/*.json` as one commit. See **Claude Code hosts** below.
 3. A push changing that data, the renderer/tests, or the workflow triggers **Update activity snake** in GitHub Actions. The job always checks out the newest `main`, so a run started by one host also includes data that other hosts published meanwhile. Manual workflow dispatch is also available.
 4. `scripts/ai_activity.py` sums Codex and all Claude host files per UTC day into `.tmp/ai-activity.json`; the renderer and the verifier both read that one file. `scripts/render_snake.mjs --ai` maps the daily buckets into a 53-week Sunday-first calendar. Blue levels are quartiles of nonzero counts. It reuses the original pinned Platane/snk route solver and SVG renderer at `d8f6715049803e982ee5ff501b6b9b7d5deeb09b`, including the original four-part snake and cell consumption animation. Every active cell must be visited by the head before output is accepted.
+4a. `scripts/render_badges.py` validates the same sources with the same rules, sums Codex and all Claude hosts separately and writes the four badge SVGs. The Codex days must add up to its published `lifetimeTokens`; a zero total stops the run. Text widths come from a built-in table of the widest Segoe UI/Arial/Helvetica advances, so the badge never clips. `tests/test_token_badges.py` covers totals, rejection, number format and static output.
 5. `scripts/render_profile.py --ai-snake-only` prepares the snake and grid at the existing 160px height, adds a Gaussian head glow and fading tail, and retains the reduced-motion fallback. Reduced-motion mode stops animations and preserves the initial calendar. Light/dark files keep their existing paths.
-6. `scripts/verify_ai_snake.py` verifies every cell position and initial color against the daily source, day/active-cell totals, four snake segments, lavender color, head glow, fading tail and looping CSS, reduced-motion handling, no visible text, no consumption bar, and no scripts/foreign objects. Only the two SVGs are committed when changed. Push conflicts fail instead of forcing or overwriting another commit.
+6. `scripts/verify_ai_snake.py` verifies every cell position and initial color against the daily source, day/active-cell totals, four snake segments, lavender color, head glow, fading tail and looping CSS, reduced-motion handling, no visible text, no consumption bar, and no scripts/foreign objects. Only the two snake SVGs and the four badge SVGs are committed when changed. Push conflicts fail instead of forcing or overwriting another commit.
 
 The app-server integration never starts model turns or copies credentials. It opens a nonpersistent MCP context and uses the already-connected GitHub account. No account identifiers, email, conversations or credentials enter the allowlisted aggregate JSON. GitHub Actions needs no Codex credentials; it uses its built-in token to publish images. No npm installation is required; the renderer uses Node 22.13+ built-in type erasure, available on the Actions runner.
 
@@ -22,6 +25,7 @@ Validation:
 ```sh
 python3 -B -m unittest discover -s tests -v
 python3 -B scripts/ai_activity.py
+python3 -B scripts/render_badges.py
 node scripts/render_snake.mjs --ai
 python3 -B scripts/render_profile.py --ai-snake-only
 python3 -B scripts/verify_ai_snake.py
