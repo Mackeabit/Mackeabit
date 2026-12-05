@@ -325,6 +325,21 @@ def pull(alias):
     return json.loads(result.stdout)
 
 
+def read_framed(stream):
+    """One pushed batch: its byte count on the first line, then exactly that many bytes.
+
+    Not read to end-of-file: an SSH client on Windows may never pass end-of-file on, which would
+    leave both sides waiting.
+    """
+    header = stream.readline(32)
+    if not header.endswith(b'\n') or not header.strip().isdigit(): raise ValueError('Batch does not start with its length')
+    size = int(header)
+    if not 0 < size <= MAX_RECEIVE: raise ValueError('Batch is empty or too large')
+    raw = stream.read(size)
+    if len(raw) != size: raise ValueError('Batch is incomplete')
+    return raw
+
+
 def receive(state, host, raw, now):
     """Store one pushed batch for `host` atomically. This is the forced command of a client's key."""
     if len(raw) > MAX_RECEIVE: raise ValueError('Batch is too large')
@@ -606,7 +621,7 @@ def main():
         if args.receive:
             if not any(source['host'] == args.receive and not source.get('pull') for source in config['sources']):
                 raise Stop('This host id is not a configured push source')
-            print(json.dumps(receive(args.state, args.receive, sys.stdin.buffer.read(MAX_RECEIVE + 1), now)))
+            print(json.dumps(receive(args.state, args.receive, read_framed(sys.stdin.buffer), now)))
             return 0
         if args.status:
             print(json.dumps(describe(args.state), indent=2))

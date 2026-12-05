@@ -368,6 +368,18 @@ class SpoolTests(HubCase):
         with self.assertRaises(ValueError): hub.receive(self.state, CLIENT, b'x' * (hub.MAX_RECEIVE + 1), NOW)
         self.assertEqual([p.suffix for p in (self.state / 'spool' / CLIENT).iterdir()], ['.json'])
 
+    def test_a_pushed_batch_is_read_by_its_length_without_waiting_for_end_of_file(self):
+        payload = json.dumps(emit(CLIENT, {K1: ('2026-12-04', 5)})).encode()
+        sent = []
+        with mock.patch.object(emitter.subprocess, 'run', lambda command, **options: sent.append((command, options)) or mock.Mock(returncode=0, stdout=b'ok\n')):
+            self.assertEqual(emitter.push('hub', payload), 'ok')
+        self.assertEqual((sent[0][0][-1], sent[0][1]['input']), ('hub', b'%d\n' % len(payload) + payload))
+        stream = io.BytesIO(sent[0][1]['input'] + b'never read')
+        self.assertEqual(hub.receive(self.state, CLIENT, hub.read_framed(stream), NOW)['responses'], 1)
+        self.assertEqual(stream.read(), b'never read')
+        for bad in (payload, b'12', b'0\n', b'-5\nabcde', b'%d\n' % (hub.MAX_RECEIVE + 1), b'%d\n' % (len(payload) + 1) + payload):
+            with self.assertRaises(ValueError, msg=bad[:20]): hub.read_framed(io.BytesIO(bad))
+
     def test_batches_are_removed_only_after_the_ledger_commit_and_do_not_refresh_last_seen(self):
         self.server = emit(SERVER, {K1: ('2026-12-03', 5)})
         self.client({K2: ('2026-12-04', 100)}, now=NOW - timedelta(hours=2))

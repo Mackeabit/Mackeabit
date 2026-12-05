@@ -132,12 +132,16 @@ def parse_emit(data, host, now):
 
 
 def push(alias, payload: bytes):
-    """Send an emit to the hub. The hub's forced command for this machine's key stores it."""
+    """Send an emit to the hub. The hub's forced command for this machine's key stores it.
+
+    The payload is preceded by its byte count, so the hub does not wait for end-of-file, which the
+    Windows SSH client does not always pass on.
+    """
     # On Windows use the system OpenSSH (it reads Windows-style IdentityFile paths; Git's ssh may not).
     system_ssh = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'OpenSSH' / 'ssh.exe'
     ssh = str(system_ssh) if os.name == 'nt' and system_ssh.exists() else 'ssh'
-    result = subprocess.run([ssh, '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', alias], input=payload,
-                            capture_output=True, timeout=300, creationflags=NO_WINDOW)
+    result = subprocess.run([ssh, '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', alias],
+                            input=b'%d\n' % len(payload) + payload, capture_output=True, timeout=300, creationflags=NO_WINDOW)
     if result.returncode != 0:
         raise RuntimeError(f'exit {result.returncode}: {result.stderr.decode(errors="replace").strip()[-300:]}')
     return result.stdout.decode(errors='replace').strip()
