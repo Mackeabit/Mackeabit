@@ -454,4 +454,53 @@ class BootstrapTests(HubCase):
             for key in (K1, K2, 'd' * 16): self.assertNotIn(key, text)
 
 
+def retired(*aliases):
+    return {**CONFIG, 'sources': [{**source, 'retired': True} if source['alias'] in aliases else source for source in CONFIG['sources']]}
+
+
+class RetiredTests(HubCase):
+    """A machine that no longer exists: its history stays published and nothing is asked of it."""
+
+    def start(self):
+        self.server = emit(SERVER, {K1: ('2026-12-03', 5)})
+        self.client({K2: ('2026-12-04', 100)})
+        self.first_run()
+        self.run_hub()
+
+    def test_retired_server_is_not_contacted_and_causes_no_failure_or_warning(self):
+        self.start()
+        self.server = None  # Deleted: any pull would fail.
+        later = NOW + timedelta(days=40)
+        self.client({K2: ('2026-12-04', 100), K3: ('2027-01-10', 9)}, now=later)
+        status, report = self.run_hub(now=later, config=retired('server'))
+        self.assertEqual((status, report[0]), (0, {'source': 'server', 'host': SERVER, 'status': 'retired'}))
+        self.assertEqual([row for row in report if 'warning' in row], [])
+        self.assertEqual((self.days(SERVER), self.days(CLIENT)), ({'2026-12-03': 5}, {'2026-12-04': 100, '2027-01-10': 9}))
+
+    def test_without_the_mark_a_deleted_server_fails_every_run_and_dropping_it_stops_the_hub(self):
+        self.start()
+        self.server = None
+        self.assertEqual(self.run_hub(now=NOW + timedelta(days=5))[0], 1)
+        only_client = {**CONFIG, 'sources': [source for source in CONFIG['sources'] if source['alias'] == 'client']}
+        with self.assertRaisesRegex(hub.Stop, 'no configured host'): self.run_hub(config=only_client)
+
+    def test_retired_client_can_add_nothing_new_but_a_batch_already_waiting_is_taken(self):
+        self.start()
+        self.client({K2: ('2026-12-04', 100), K3: ('2026-12-05', 9)})  # Arrived before the machine was retired.
+        config = retired('client')
+        self.assertEqual((hub.accepts_push(CONFIG, CLIENT), hub.accepts_push(config, CLIENT), hub.accepts_push(CONFIG, SERVER)), (True, False, False))
+        self.assertEqual((self.run_hub(config=config)[0], self.days(CLIENT)['2026-12-05']), (0, 9))
+        later = NOW + timedelta(days=40)
+        self.server = emit(SERVER, {K1: ('2026-12-03', 5)}, later)
+        status, report = self.run_hub(now=later, config=config)
+        self.assertEqual((status, report[1]), (0, {'source': 'client', 'host': CLIENT, 'status': 'retired'}))
+        self.assertEqual([row for row in report if 'warning' in row], [])
+
+    def test_first_run_refuses_a_retired_source(self):
+        self.server = emit(SERVER, {K1: ('2026-12-03', 5)})
+        self.client({K2: ('2026-12-04', 100)})
+        with self.assertRaisesRegex(hub.Stop, 'retired'):
+            self.run_hub(config=retired('server'), bootstrap={'through': '2026-12-05', 'order': ['server', 'client'], 'unchanged': [], 'base': None})
+
+
 if __name__ == '__main__': unittest.main()
