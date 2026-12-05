@@ -340,6 +340,11 @@ def read_framed(stream):
     return raw
 
 
+def accepts_push(config, host):
+    """Whether `host` is a machine that pushes and is still in use (a retired one can add nothing)."""
+    return any(source['host'] == host and not source.get('pull') and not source.get('retired') for source in config['sources'])
+
+
 def receive(state, host, raw, now):
     """Store one pushed batch for `host` atomically. This is the forced command of a client's key."""
     if len(raw) > MAX_RECEIVE: raise ValueError('Batch is too large')
@@ -363,8 +368,12 @@ def collect(sources, state, now, puller, dry_run=False):
     collected, report = {}, []
     for source in sources:
         alias, host = source['alias'], source['host']
+        retired = {'source': alias, 'host': host, 'status': 'retired'} if source.get('retired') else None
         try:
             if source.get('pull'):
+                if retired:  # The machine is gone: its history stays, nothing is asked of it.
+                    report.append(retired)
+                    continue
                 _, found = emitter.parse_emit(puller(source['pull']), host, now)
                 collected[host] = (now, found, [])
                 report.append({'source': alias, 'host': host, 'status': 'collected', 'responses': len(found)})
@@ -382,8 +391,8 @@ def collect(sources, state, now, puller, dry_run=False):
                 newest = generated if newest is None else max(newest, generated)
                 parts.append(found)
                 batches.append(batch)
-            if not batches:
-                report.append({'source': alias, 'host': host, 'status': 'no-new-batch'})
+            if not batches:  # A retired machine's batches that were already waiting are still taken.
+                report.append(retired or {'source': alias, 'host': host, 'status': 'no-new-batch'})
                 continue
             merged = union(parts)
             collected[host] = (newest, merged, batches)
@@ -418,6 +427,7 @@ def run(config, state, gh, now, puller=pull, dry_run=False, bootstrap=None):
     try:
         empty = conn.execute('SELECT 1 FROM responses LIMIT 1').fetchone() is None
         if bootstrap and not empty: raise Stop('--bootstrap needs an empty ledger')
+        if bootstrap and any(source.get('retired') for source in sources): raise Stop('--bootstrap cannot rebuild a retired source; use --restore')
         if empty and not bootstrap: raise Stop('The ledger is empty: run --bootstrap once, or --restore after a loss')
 
         head, tree, files = gh.read_published(repo, branch)
@@ -534,6 +544,7 @@ def health(conn, sources, report, now):
     failed = {row['host'] for row in report if row.get('status') == 'failed'}
     status = 1 if failed else 0
     for source in sources:
+        if source.get('retired'): continue
         seen = last.get(source['host'])
         age = now - datetime.strptime(seen, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc) if seen else None
         limit = STALE_PULL if source.get('pull') and source['host'] in failed else STALE_ANY
@@ -619,8 +630,7 @@ def main():
     try:
         config = json.loads(args.config.read_text(encoding='utf-8'))
         if args.receive:
-            if not any(source['host'] == args.receive and not source.get('pull') for source in config['sources']):
-                raise Stop('This host id is not a configured push source')
+            if not accepts_push(config, args.receive): raise Stop('This host id is not an active push source')
             print(json.dumps(receive(args.state, args.receive, read_framed(sys.stdin.buffer), now)))
             return 0
         if args.status:
