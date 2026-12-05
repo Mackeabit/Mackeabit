@@ -1,6 +1,6 @@
 <img src="./assets/accent.svg" width="100%" height="4" alt="" />
 
-<img align="right" src="./assets/logo.png" width="88" height="88" alt="Mackeabit monogram" />
+<img align="right" src="./assets/logo.svg" width="88" height="88" alt="Mackeabit monogram" />
 
 # Mackeabit<br clear="right" />
 
