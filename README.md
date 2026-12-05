@@ -24,6 +24,15 @@ I build tools around everyday needs, with a focus on automation, simplicity, and
 ### Activity
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./generated/tokens-codex-dark.svg">
+  <img src="./generated/tokens-codex-light.svg" height="32" alt="Codex lifetime tokens">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./generated/tokens-claudecode-dark.svg">
+  <img src="./generated/tokens-claudecode-light.svg" height="32" alt="Claude Code lifetime tokens">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="./generated/codex-activity-dark.svg">
   <img src="./generated/codex-activity-light.svg" width="100%" alt="A glowing lavender snake follows Mackeabit's activity.">
 </picture>
