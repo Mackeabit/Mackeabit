@@ -64,7 +64,7 @@ python3 -I -B ~/.mackeabit-profile/claude_hub.py --status          # ledger tota
 python3 -I -B ~/.mackeabit-profile/claude_hub.py --verify-backup   # restore drill
 ```
 
-Adding a machine: install `claude_activity.py` there, run `--register` once, add the host id to `sources`, and either restrict the hub key on it (server) or give it a key restricted to `--receive <host id>` on the hub (desktop, laptop). A host id that differs from the configured one is refused.
+Adding a machine: install `claude_activity.py` there, run `--register` once, add the host id to `sources`, and either restrict the hub key on it (server) or give it a key restricted to `--receive <host id>` on the hub (desktop, laptop). A host id that differs from the configured one is refused. On Windows, schedule `--push` with Task Scheduler (`pythonw -I -B`, at startup and every few hours, "run as soon as possible after a missed start"); do not start it from inside an SSH session, where the Windows OpenSSH client does not forward standard input and the push waits until it is stopped.
 
 First run and cutover from another publisher: stop the old publisher first, then run once with `--run --bootstrap --through <last published day> --order <old order, new machines last> --expect-unchanged <machines that already have a file> --base-commit <full commit id>`. It requires every source, takes only days up to `--through`, and commits only if every existing file comes out byte-identical and the ledger equals the independently computed union of all responses; otherwise nothing is written. Try it with `--dry-run` first.
 
