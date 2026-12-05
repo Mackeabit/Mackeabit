@@ -2,10 +2,10 @@
 
 The README displays a blue activity grid and a lavender snake under **Activity**. The snake is lavender (`#c4b5fd`) in dark mode and deeper violet (`#8b5cf6`) in light mode, with a subtle head glow and a progressively translucent tail. It consumes activity cells and loops. No summary statistics, dates, month names, legend, per-tool colors or extra visible title are drawn into the image. Each cell is the day's actual Codex tokens plus Claude Code tokens from every machine that publishes them.
 
-## Current pipeline (2026-11-28)
+## Current pipeline (2026-12-06)
 
 1. A private always-on host runs `scripts/codex_activity.py --publish` at 00:37 UTC (09:37 Asia/Seoul), using its existing Codex login and GitHub connector. It publishes only `generated/codex-activity.json`; it cannot overwrite the animated SVGs.
-2. Every machine that runs Claude Code (desktop, laptop, servers) runs `scripts/claude_activity.py --publish` once a day. See **Claude Code hosts** below.
+2. One always-on hub runs `scripts/claude_hub.py --run` every few hours. It collects Claude Code usage from every machine (servers are pulled over SSH, desktops and laptops push), counts each response once in a private ledger and publishes `generated/claude-activity/*.json` as one commit. See **Claude Code hosts** below.
 3. A push changing that data, the renderer/tests, or the workflow triggers **Update activity snake** in GitHub Actions. The job always checks out the newest `main`, so a run started by one host also includes data that other hosts published meanwhile. Manual workflow dispatch is also available.
 4. `scripts/ai_activity.py` sums Codex and all Claude host files per UTC day into `.tmp/ai-activity.json`; the renderer and the verifier both read that one file. `scripts/render_snake.mjs --ai` maps the daily buckets into a 53-week Sunday-first calendar. Blue levels are quartiles of nonzero counts. It reuses the original pinned Platane/snk route solver and SVG renderer at `d8f6715049803e982ee5ff501b6b9b7d5deeb09b`, including the original four-part snake and cell consumption animation. Every active cell must be visited by the head before output is accepted.
 5. `scripts/render_profile.py --ai-snake-only` prepares the snake and grid at the existing 160px height, adds a Gaussian head glow and fading tail, and retains the reduced-motion fallback. Reduced-motion mode stops animations and preserves the initial calendar. Light/dark files keep their existing paths.
@@ -33,26 +33,42 @@ Reference: https://learn.chatgpt.com/docs/app-server#7-token-usage-chatgpt
 
 ## Claude Code hosts
 
-Claude Pro/Max has no account-wide token API (`/usage` and the Claude Code Analytics API do not cover it), so usage is read from each machine's own Claude Code transcripts.
+Claude Pro/Max has no account-wide token API (`/usage` and the Claude Code Analytics API do not cover it), so usage is read from each machine's own Claude Code transcripts. Two scripts: `scripts/claude_activity.py` runs on every machine that uses Claude Code and only reports; `scripts/claude_hub.py` runs on one always-on hub and decides, records, backs up and publishes.
 
-- **One hub, no credentials on other machines:** a single hub machine runs `scripts/claude_activity.py --publish --remote <alias> ...` once a day. For each `--remote` SSH alias (key authentication, `BatchMode`), the script sends itself over SSH stdin and runs there with `--emit`; the remote needs only Python 3.10+ (`alias=C:/path/python.exe` for a Windows remote). The remote returns hashed response ids with dates and totals; it needs no GitHub login and nothing is installed there except its `~/.mackeabit-profile/claude-host-id`.
-- **Counted once across machines:** a response recorded on more than one machine (for example an SSH session also logged by the client) is counted for the first machine in run order: the hub, then `--remote` in the order given. Put always-on servers before laptops. An unreachable machine is reported and skipped; the others still publish.
+- **What is counted:** `~/.claude/projects/**/*.jsonl` (or `CLAUDE_CONFIG_DIR`), assistant responses only. Input, output, cache-write and cache-read tokens are summed, which matches how the Codex total counts cached input. Days are UTC. The current, incomplete day is collected but never published.
+- **What leaves a machine:** for each response a 16-hex hash of its message id and request id, its UTC day and its four token counts, plus the machine's host id (8 random hex characters made once by `--register`, stored in `~/.mackeabit-profile/claude-host-id`). No hostname, user, path, project, model or text.
+- **Counted once (the ledger):** the same response is often recorded on two machines, because a session driven from a desktop over SSH is logged by both. The hub keeps a private SQLite ledger: response hash -> owning host, day, four counts. A response belongs to the machine that reported it first; when several report a new response in the same run, the first in the configured order gets it. Ownership never changes and entries never expire, so an outage, a late copy, a machine added or removed, or a different order cannot count a response twice. A later copy only raises each count to the larger value and moves the day to the earlier one.
+- **Sources:** Linux servers are pulled over SSH; the hub's key is restricted in the server's `authorized_keys` to `restrict,from="<hub address>",command="python3 -I -B <home>/.mackeabit-profile/claude_activity.py --emit"`. Desktops and laptops push (`claude_activity.py --push <hub alias>` at logon and every few hours), because they are not always on; each client key is restricted on the hub to `restrict,command="python3 -I -B <hub home>/.mackeabit-profile/claude_hub.py --receive <host id>"`. A pushed batch waits in `spool/<host id>/` and is deleted only after the ledger commit. No machine other than the hub holds a GitHub credential, and the hub holds no login to a desktop or laptop.
+- **What is published:** `generated/claude-activity/<host-id>.json` with only dates and daily totals, regenerated from the ledger for completed UTC days. All changed files of a run go into one commit (Git Data API, never forced; a branch that moved is re-read and retried).
+- **Checkpoint:** the branch is the checkpoint, there is no separate journal. Before ingesting, the hub compares each host's running totals on `main` with the ledger and stops if `main` shows more than the ledger can explain (an old ledger copy, another publisher, a file of an unknown host). Running totals rather than single days, because a response may move to an earlier day.
+- **Backup:** every ledger change is written, in the same SQLite transaction, as the next chunk of an append-only change log (sequence number and SHA-256 chain) and pushed to a private repository **before** anything is published; while that push fails, collecting continues and publishing waits. `--verify-backup` replays the log and compares it with the ledger row for row; `--restore` rebuilds an empty ledger from it. Last-collected times are not restored; they refill at the next collection.
+- **History:** Claude Code deletes transcripts after `cleanupPeriodDays` (30 by default). The ledger keeps what it has seen, so cleanup never removes published days. A machine must report within that period after it was used; the hub warns when a pulled server has failed for 3 days or any machine has not reported for 14 days.
+- **Token (hub only):** a fine-grained token with Contents read/write on this repository and the backup repository, in the file named by `token_file` (mode 600) or `GH_TOKEN`. If it expires, the public branch is still read without it, so collecting into the ledger continues; backup and publishing wait for a new token.
+- **Exit status:** 0 done; 1 something will be retried next run (a source failed or is stale, backup or publish did not go through); 3 stopped for an operator (checkpoint, unknown published file, conflicting backup chunk, bootstrap check). Nothing is ever force-pushed.
 
-- **What is counted:** `~/.claude/projects/**/*.jsonl` (or `CLAUDE_CONFIG_DIR`), assistant responses only. Input, output, cache-write and cache-read tokens are summed, which matches how the Codex total counts cached input. A response repeated by streaming or a resumed session (same message id and request id) is counted once. Days are UTC. The current, incomplete day is never published.
-- **What is published:** `generated/claude-activity/<host-id>.json` with only dates and daily totals. The host id is 8 random hex characters stored in `~/.mackeabit-profile/claude-host-id`; no hostname, user, path, project, model or text is published. Each host writes only its own file, so hosts never conflict with each other.
-- **History is kept:** Claude Code deletes transcripts after `cleanupPeriodDays` (30 by default). The collector merges with the copy already on `main` and keeps the larger total for each day, so cleanup never removes published days. Published days older than 7 days are final, so a response whose copy disappears from one machine later cannot be counted again elsewhere. Every machine must be reachable by the hub at least once every 30 days.
-- **Token (hub only):** `GH_TOKEN`/`GITHUB_TOKEN`, otherwise `gh auth token`, otherwise git's own GitHub login (`git credential fill`, non-interactive, e.g. Git Credential Manager). The token is never stored by the script.
-- **Failure:** No usage at all, invalid published or remote data, or a second write conflict stops that machine without writing. The exit status is nonzero when any machine failed. Never force-push.
+Hub configuration (`~/.mackeabit-profile/hub/config.json`; the order of `sources` is the tie-break, always-on servers first):
 
-Dry run (prints per-machine totals, publishes nothing), then publish:
-
-```sh
-python3 -B scripts/claude_activity.py --remote server-a --remote laptop=C:/Python313/python.exe
-python3 -B scripts/claude_activity.py --publish --remote server-a --remote laptop=C:/Python313/python.exe
+```json
+{"repo": "<owner>/<profile repo>", "branch": "main", "backup_repo": "<owner>/<private repo>",
+ "author": {"name": "<name>", "email": "<noreply address>"}, "token_file": "~/.config/profile-hub/token",
+ "sources": [{"alias": "server-a", "host": "<host id>", "pull": "<ssh alias>"},
+             {"alias": "laptop", "host": "<host id>"}]}
 ```
 
-The hub runs an installed copy of the reviewed script daily after 00:37 UTC (Windows Task Scheduler with `pythonw -I -B`, "run as soon as possible after a missed start"). Adding a machine = add an SSH alias on the hub and one more `--remote` to that task.
+The hub runs installed copies of both reviewed scripts (same directory) from cron under `flock`, not an automatically downloaded script:
 
+```sh
+python3 -I -B ~/.mackeabit-profile/claude_hub.py --run --dry-run   # prints what would change, touches nothing
+python3 -I -B ~/.mackeabit-profile/claude_hub.py --run
+python3 -I -B ~/.mackeabit-profile/claude_hub.py --status          # ledger totals and last-collected times
+python3 -I -B ~/.mackeabit-profile/claude_hub.py --verify-backup   # restore drill
+```
+
+Adding a machine: install `claude_activity.py` there, run `--register` once, add the host id to `sources`, and either restrict the hub key on it (server) or give it a key restricted to `--receive <host id>` on the hub (desktop, laptop). A host id that differs from the configured one is refused. On Windows, schedule `--push` with Task Scheduler (`pythonw -I -B`, at startup and every few hours, "run as soon as possible after a missed start"); do not start it from inside an SSH session, where the Windows OpenSSH client does not forward standard input and the push waits until it is stopped.
+
+First run and cutover from another publisher: stop the old publisher first, then run once with `--run --bootstrap --through <last published day> --order <old order, new machines last> --expect-unchanged <machines that already have a file> --base-commit <full commit id>`. It requires every source, takes only days up to `--through`, and commits only if every existing file comes out byte-identical and the ledger equals the independently computed union of all responses; otherwise nothing is written. Try it with `--dry-run` first.
+
+Ledger lost: `--restore` into an empty state directory, then `--run`. Exit status 3 with "Ledger is behind": the ledger is older than what is published; restore it rather than deleting published files.
 ## Historical GitHub snake pipeline (retired 2026-11-03)
 
 The following records describe the former pipeline, not the current schedule or README activity source.
