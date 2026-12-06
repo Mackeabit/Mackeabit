@@ -3,7 +3,7 @@
   "source": "Codex account/usage/read",
   "dataThrough": "2026-12-04",
   "summary": {
-    "lifetimeTokens": 13301345521,
+    "lifetimeTokens": 13335452680,
     "peakDailyTokens": 608666934,
     "longestRunningTurnSec": 37755,
     "currentStreakDays": 90,
@@ -836,7 +836,7 @@
     },
     {
       "date": "2026-12-04",
-      "tokens": 50534801
+      "tokens": 84641960
     }
   ]
 }
