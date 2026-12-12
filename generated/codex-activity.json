@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "source": "Codex account/usage/read",
-  "dataThrough": "2026-12-08",
+  "dataThrough": "2026-12-11",
   "summary": {
-    "lifetimeTokens": 13472630164,
+    "lifetimeTokens": 13759634695,
     "peakDailyTokens": 608666934,
     "longestRunningTurnSec": 37755,
-    "currentStreakDays": 94,
-    "longestStreakDays": 94
+    "currentStreakDays": 97,
+    "longestStreakDays": 97
   },
   "days": [
     {
@@ -852,7 +852,19 @@
     },
     {
       "date": "2026-12-08",
-      "tokens": 380806
+      "tokens": 23724137
+    },
+    {
+      "date": "2026-12-09",
+      "tokens": 171600152
+    },
+    {
+      "date": "2026-12-10",
+      "tokens": 13502174
+    },
+    {
+      "date": "2026-12-11",
+      "tokens": 78558874
     }
   ]
 }
